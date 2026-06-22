@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Scan Presensi - SMAN 2 CIBAL</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1e3a8a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Scan Presensi">
+  <link rel="apple-touch-icon" href="icon-192.png">
+
+  <!--
+    ====================================================================
+    PWA SCANNER PRESENSI - SMAN 2 CIBAL
+    ====================================================================
+    File ini DI-HOSTING TERPISAH dari Google Apps Script (misal di
+    GitHub Pages, Firebase Hosting, atau hosting statis lain), karena
+    Apps Script Web App selalu dirender Google di dalam iframe sandbox
+    yang TIDAK mengizinkan akses kamera browser.
+
+    Komunikasi ke backend Apps Script memakai teknik JSONP (lewat tag
+    <script>), BUKAN fetch(), karena Apps Script tidak pernah mengirim
+    header CORS pada responsnya -- fetch() akan selalu diblokir browser
+    apapun cara yang dicoba.
+
+    WAJIB DIISI sebelum deploy:
+    - Ganti APPS_SCRIPT_URL di bawah dengan URL Web App Apps Script kamu
+      (format: https://script.google.com/macros/s/XXXXXXXXXXXX/exec)
+    ====================================================================
+  -->
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%);
+      min-height: 100vh;
+      min-height: 100dvh;
+      color: #1f2937;
+    }
+
+    .app-shell {
+      max-width: 480px;
+      margin: 0 auto;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ---------- HEADER ---------- */
+    .app-header {
+      background: #1e3a8a;
+      color: white;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    .app-header h1 { font-size: 16px; font-weight: 700; }
+    .app-header .sub { font-size: 11px; opacity: 0.75; }
+    .btn-logout-icon {
+      background: rgba(255,255,255,0.15);
+      border: none;
+      color: white;
+      width: 36px; height: 36px;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    /* ---------- LOGIN VIEW ---------- */
+    #view-login {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 24px;
+    }
+    .login-card {
+      background: white;
+      border-radius: 20px;
+      padding: 32px 24px;
+      width: 100%;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.25);
+      text-align: center;
+    }
+    .login-card .logo-icon {
+      font-size: 42px;
+      margin-bottom: 8px;
+    }
+    .login-card h2 { font-size: 18px; font-weight: 700; color: #1e3a8a; margin-bottom: 4px; }
+    .login-card p.desc { font-size: 12.5px; color: #6b7280; margin-bottom: 22px; }
+
+    .form-field { margin-bottom: 14px; text-align: left; }
+    .form-field label { font-size: 12px; font-weight: 600; color: #374151; display: block; margin-bottom: 6px; }
+    .form-field input {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1.5px solid #e5e7eb;
+      border-radius: 10px;
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .form-field input:focus { border-color: #1e3a8a; }
+
+    .btn-primary {
+      width: 100%;
+      padding: 13px;
+      background: #1e3a8a;
+      color: white;
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 6px;
+      transition: opacity 0.15s;
+    }
+    .btn-primary:active { opacity: 0.85; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .login-error {
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+      text-align: left;
+      display: none;
+    }
+
+    /* ---------- SCANNER VIEW ---------- */
+    #view-scanner {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+    }
+
+    .mode-tabs {
+      display: flex;
+      background: white;
+      margin: 14px 16px 0;
+      border-radius: 12px;
+      padding: 4px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .mode-tab {
+      flex: 1;
+      text-align: center;
+      padding: 10px 8px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #6b7280;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mode-tab.active { background: #1e3a8a; color: white; }
+
+    .sesi-info-bar {
+      margin: 12px 16px 0;
+      background: rgba(255,255,255,0.95);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      color: #1e3a8a;
+      font-weight: 600;
+      display: none;
+    }
+
+    .scanner-wrap {
+      flex: 1;
+      margin: 14px 16px;
+      background: #000;
+      border-radius: 16px;
+      overflow: hidden;
+      position: relative;
+      min-height: 320px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #qr-reader { width: 100%; }
+    .scanner-placeholder {
+      color: rgba(255,255,255,0.6);
+      text-align: center;
+      padding: 24px;
+      font-size: 13px;
+    }
+
+    .result-toast {
+      margin: 0 16px 14px;
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      display: none;
+      align-items: center;
+      gap: 10px;
+    }
+    .result-toast.success { background: #dcfce7; color: #166534; display: flex; }
+    .result-toast.error { background: #fef2f2; color: #b91c1c; display: flex; }
+    .result-toast.warning { background: #fef9c3; color: #854d0e; display: flex; }
+
+    .manual-input-bar {
+      margin: 0 16px 20px;
+      background: white;
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      gap: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .manual-input-bar input {
+      flex: 1;
+      border: none;
+      outline: none;
+      font-size: 14px;
+      font-family: monospace;
+    }
+    .manual-input-bar button {
+      background: #1e3a8a;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .loading-spinner {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.4);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <div class="app-shell">
+    <div class="app-header">
+      <div>
+        <h1>📡 Scan Presensi</h1>
+        <div class="sub" id="header-user-info">SMAN 2 Cibal</div>
+      </div>
+      <button class="btn-logout-icon hidden" id="btn-logout" onclick="logout()">⏻</button>
+    </div>
+
+    <!-- ============ VIEW: LOGIN ============ -->
+    <div id="view-login">
+      <div class="login-card">
+        <div class="logo-icon">🎓</div>
+        <h2>Login Guru</h2>
+        <p class="desc">Masuk dengan akun guru yang sama seperti di sistem utama.</p>
+
+        <div class="login-error" id="login-error-box"></div>
+
+        <form id="form-login" onsubmit="event.preventDefault(); prosesLogin();">
+          <div class="form-field">
+            <label>Username</label>
+            <input type="text" id="input-username" autocomplete="username" required>
+          </div>
+          <div class="form-field">
+            <label>Password</label>
+            <input type="password" id="input-password" autocomplete="current-password" required>
+          </div>
+          <button type="submit" class="btn-primary" id="btn-login-submit">Masuk</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ============ VIEW: SCANNER ============ -->
+    <div id="view-scanner">
+      <div class="mode-tabs">
+        <div class="mode-tab active" id="tab-siswa" onclick="gantiMode('siswa')">Scan Siswa</div>
+        <div class="mode-tab" id="tab-mandiri" onclick="gantiMode('mandiri')">Scan Saya Sendiri</div>
+      </div>
+
+      <div class="sesi-info-bar" id="sesi-info-bar"></div>
+
+      <div class="scanner-wrap">
+        <div id="qr-reader"></div>
+        <div class="scanner-placeholder hidden" id="scanner-placeholder">
+          Memuat kamera...
+        </div>
+      </div>
+
+      <div class="result-toast" id="result-toast"></div>
+
+      <div class="manual-input-bar">
+        <input type="text" id="input-manual-qr" placeholder="Atau ketik kode QR manual (QRS-... / QRG-...)">
+        <button onclick="submitManual()">Kirim</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
